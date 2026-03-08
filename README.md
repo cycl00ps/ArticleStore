@@ -1,4 +1,4 @@
-# News Article Store
+#Article Store
 
 REST API and web UI for storing, searching, and browsing news articles. Articles are identified by a SHA-1 hash of URL + published date. Built with FastAPI and PostgreSQL; can be run locally or with Docker.
 
