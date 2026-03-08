@@ -1,0 +1,47 @@
+name: articlestore
+
+services:
+  postgres:
+    image: dhi.io/postgres:18-alpine3.22-dev
+    container_name: articlestore_db
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-articlestore}
+      POSTGRES_USER: ${POSTGRES_USER:-articlestore_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-StrongPass!23}
+    # Port 5432 not exposed to host by default; add "ports: - 127.0.0.1:5432:5432" for debugging
+    # dhi.io/postgres:18 uses PGDATA at /var/lib/postgresql/18/data (not /var/lib/postgresql/data).
+    # Use named volume by default so data persists across down/up; set POSTGRES_DATA_PATH in .env for a host bind mount (then chown 70:70 that dir once).
+    volumes:
+      - postgres_data:/var/lib/postgresql/18/data
+    networks:
+      - articlestore_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: articlestore-web
+    container_name: articlestore_web
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-articlestore_user}:${POSTGRES_PASSWORD:-StrongPass!23}@postgres:5432/${POSTGRES_DB:-articlestore}
+      WRITE_API_KEY: ${WRITE_API_KEY:-}
+    ports:
+      - "127.0.0.1:8000:8000"
+    restart: unless-stopped
+    networks:
+      - articlestore_net
+
+networks:
+  articlestore_net:
+    name: articlestore_net
+
+volumes:
+  postgres_data:

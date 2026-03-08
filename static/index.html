@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>News Article Search</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>News Article Search</h1>
+            <button id="darkModeToggle" class="dark-mode-toggle" aria-label="Toggle dark mode" title="Toggle dark mode">
+                <span class="dark-mode-icon">🌙</span>
+                <span class="light-mode-icon" style="display: none;">☀️</span>
+            </button>
+        </header>
+
+        <div class="search-section">
+            <form id="searchForm" class="search-form">
+                <div class="search-input-group">
+                    <input 
+                        type="text" 
+                        id="searchInput" 
+                        placeholder="Search articles by title or content..." 
+                        autocomplete="off"
+                    >
+                    <button type="submit" id="searchButton">Search</button>
+                </div>
+                <div class="search-options">
+                    <label class="checkbox-label">
+                        <input type="checkbox" id="caseSensitiveCheckbox">
+                        <span>Case-sensitive search</span>
+                    </label>
+                    <label class="checkbox-label">
+                        <input type="checkbox" id="rankByRelevanceCheckbox">
+                        <span>Rank by relevance</span>
+                    </label>
+                </div>
+                <div class="date-filters">
+                    <div class="date-filter-group">
+                        <label for="dateFrom" class="date-label">From Date:</label>
+                        <input 
+                            type="date" 
+                            id="dateFrom" 
+                            class="date-input"
+                        >
+                    </div>
+                    <div class="date-filter-group">
+                        <label for="dateTo" class="date-label">To Date:</label>
+                        <input 
+                            type="date" 
+                            id="dateTo" 
+                            class="date-input"
+                        >
+                    </div>
+                </div>
+            </form>
+        </div>
+
+        <div class="content-section">
+            <div id="loadingIndicator" class="loading" style="display: none;">
+                <div class="spinner"></div>
+                <span>Loading...</span>
+            </div>
+
+            <div id="errorMessage" class="error-message" style="display: none;"></div>
+
+            <div id="articleList" class="article-list"></div>
+
+            <div id="articleDetail" class="article-detail" style="display: none;">
+                <div id="articleDetailContent" class="article-detail-content"></div>
+            </div>
+
+            <div id="pagination" class="pagination" style="display: none;">
+                <button id="prevButton" class="pagination-button">Previous</button>
+                <span id="pageInfo" class="page-info"></span>
+                <button id="nextButton" class="pagination-button">Next</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Markdown parsing library -->
+    <script src="https://cdn.jsdelivr.net/npm/marked@11.1.1/marked.min.js"></script>
+    <!-- HTML sanitizer for security -->
+    <script src="https://cdn.jsdelivr.net/npm/dompurify@3.0.8/dist/purify.min.js"></script>
+    <script src="/static/js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,28 @@
+# Virtual environment and Python cache
+.venv
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache
+.mypy_cache
+
+# Git and IDE
+.git
+.gitignore
+.cursor
+*.swp
+*.swo
+
+# Environment and secrets (do not bake into image)
+.env
+.env.*
+
+# Test and local dev
+test_*.sh
+*_test.sh
+*.md
+
+# Optional: keep build context small; uncomment if you have large dirs
+# docs/
+# scripts/
