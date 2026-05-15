@@ -80,6 +80,23 @@
         </div>
     </div>
 
+    <!-- Write API key modal (shown when editing) -->
+    <div id="apiKeyModal" class="api-key-modal" style="display: none;" role="dialog" aria-labelledby="apiKeyModalTitle" aria-modal="true">
+        <div class="api-key-modal-content">
+            <h2 id="apiKeyModalTitle" class="api-key-modal-title">Write API key required</h2>
+            <p class="api-key-modal-desc">Enter your <code>WRITE_API_KEY</code> to edit articles.</p>
+            <input type="password" id="apiKeyInput" class="api-key-input" autocomplete="off" placeholder="API key">
+            <label class="checkbox-label api-key-remember">
+                <input type="checkbox" id="apiKeyRemember">
+                <span>Remember for this session</span>
+            </label>
+            <div class="api-key-modal-actions">
+                <button type="button" id="apiKeyCancel" class="edit-button edit-button-secondary">Cancel</button>
+                <button type="button" id="apiKeyConfirm" class="edit-button">Continue</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Markdown parsing library -->
     <script src="https://cdn.jsdelivr.net/npm/marked@11.1.1/marked.min.js"></script>
     <!-- HTML sanitizer for security -->
