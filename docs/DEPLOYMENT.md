@@ -13,10 +13,13 @@ Pull the two base images so they are cached for the build and run:
 
 ```bash
 docker pull dhi.io/postgres:18-alpine3.22-dev
-docker pull dhi.io/python:3-debian13-sfw-ent-dev
+docker pull dhi.io/python:3.14-debian13-dev
+docker pull dhi.io/python:3.14-debian13
 ```
 
-The **web** service is built from the Python image (see `Dockerfile`). Pulling it here ensures the base layer is available when you run `docker compose build`.
+The **web** service uses a multi-stage build (see `Dockerfile`): dependencies are installed on `3.14-debian13-dev`, then the app runs on the minimal `3.14-debian13` runtime image. Pulling both Python images here ensures base layers are cached before `docker compose build`.
+
+FIPS variants (`3.14-fips-debian13-dev` / `3.14-fips-debian13`) require separate DHI entitlement; if pulls return 401 or not found, use the non-FIPS tags above (current `Dockerfile` default).
 
 ## 2. Configuration
 
@@ -112,4 +115,4 @@ psql -h 127.0.0.1 -U articlestore_user -d articlestore
   Check `docker compose logs postgres`. If the hardened image uses a different path or command for `pg_isready`, adjust the `healthcheck` under the `postgres` service in `docker-compose.yml` (e.g. `pg_isready -U articlestore_user -d articlestore`).
 
 - **Python image / pip install issues:**  
-  The hardened Python image may restrict where or how packages are installed. If `docker compose build` fails on `pip install`, try using a virtualenv inside the image or consult the image provider’s documentation.
+  The build stage uses a venv inside `dhi.io/python:3.14-debian13-dev`. If `pip install` fails on packages with OpenSSL bindings (e.g. `cryptography`, `asyncpg`), rebuild them from source per the [DHI Python migration guide](https://hub.docker.com/hardened-images/catalog/dhi/python/guides) (e.g. `pip install --no-binary cryptography cryptography`). If 3.14 wheels are unavailable for multiple deps, switch the Dockerfile tags to `3.12-debian13-dev` / `3.12-debian13` (same layout).

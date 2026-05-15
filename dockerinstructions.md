@@ -23,13 +23,15 @@ Use your actual clone URL if different (e.g. SSH or another host).
 
 ## 2. Pull the images
 
-Pull the Postgres image (the web service is built from `python:3.12-slim` in the Dockerfile, so no separate pull is required for it):
+Pull the hardened base images (Postgres plus both Python stages used by the web build):
 
 ```bash
 docker pull dhi.io/postgres:18-alpine3.22-dev
+docker pull dhi.io/python:3.14-debian13-dev
+docker pull dhi.io/python:3.14-debian13
 ```
 
-The **web** service is built from `python:3.12-slim` (see `Dockerfile`). The image `dhi.io/python:3` is Python 3.14; key dependencies do not yet provide pre-built wheels for 3.14, so the Dockerfile uses the official `python:3.12-slim` image instead.
+The **web** service is a multi-stage build on Docker Hardened Images (see `Dockerfile`): `3.14-debian13-dev` for `pip install`, `3.14-debian13` for the runtime. Do not use the floating tag `dhi.io/python:3` in production — it tracks the latest 3.x release. FIPS tags need separate registry access; use non-FIPS tags if FIPS pulls fail.
 
 ## 3. Configuration
 
@@ -178,4 +180,4 @@ psql -h 127.0.0.1 -U articlestore_user -d articlestore
   Check `docker compose logs postgres`. If the hardened image uses a different path or command for `pg_isready`, adjust the `healthcheck` under the `postgres` service in `docker-compose.yml` (e.g. `pg_isready -U articlestore_user -d articlestore`).
 
 - **Python image / pip install issues:**  
-  If `docker compose build` fails on `pip install`, check the error message and consult the image provider's documentation.
+  The build stage installs into a venv on `dhi.io/python:3.14-debian13-dev`. If `pip install` fails on crypto-linked wheels, use `--no-binary` for those packages (see [DHI Python guides](https://hub.docker.com/hardened-images/catalog/dhi/python/guides)). As a fallback, change Dockerfile tags to `3.12-debian13-dev` / `3.12-debian13`.
