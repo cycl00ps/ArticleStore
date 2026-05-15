@@ -1,5 +1,6 @@
 // API base URL
 const API_BASE = '/api/v1/articles';
+const WRITE_API_KEY_STORAGE = 'writeApiKey';
 
 // State management
 let currentPage = {
@@ -33,6 +34,16 @@ const pageInfo = document.getElementById('pageInfo');
 const darkModeToggle = document.getElementById('darkModeToggle');
 const darkModeIcon = darkModeToggle?.querySelector('.dark-mode-icon');
 const lightModeIcon = darkModeToggle?.querySelector('.light-mode-icon');
+const apiKeyModal = document.getElementById('apiKeyModal');
+const apiKeyInput = document.getElementById('apiKeyInput');
+const apiKeyRemember = document.getElementById('apiKeyRemember');
+const apiKeyConfirm = document.getElementById('apiKeyConfirm');
+const apiKeyCancel = document.getElementById('apiKeyCancel');
+
+// Article detail / edit state
+let currentDetailArticle = null;
+let editMode = null; // null | 'title' | 'content'
+let editOriginalValue = null;
 
 // API Client Functions
 
@@ -102,6 +113,108 @@ async function getArticle(hashKey) {
     }
     
     return await response.json();
+}
+
+/**
+ * Update article (title and/or content) via PATCH
+ */
+async function updateArticle(hashKey, payload, apiKey) {
+    const response = await fetch(`${API_BASE}/${hashKey}`, {
+        method: 'PATCH',
+        headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify(payload),
+    });
+
+    if (!response.ok) {
+        const error = await response.json().catch(() => ({ detail: 'Failed to update article' }));
+        const err = new Error(
+            typeof error.detail === 'string' ? error.detail : 'Failed to update article'
+        );
+        err.status = response.status;
+        throw err;
+    }
+
+    return await response.json();
+}
+
+/**
+ * Clear stored write API key (session)
+ */
+function clearWriteApiKey() {
+    sessionStorage.removeItem(WRITE_API_KEY_STORAGE);
+}
+
+/**
+ * Prompt for write API key via modal; optionally store in sessionStorage
+ */
+function promptWriteApiKey() {
+    return new Promise((resolve, reject) => {
+        const stored = sessionStorage.getItem(WRITE_API_KEY_STORAGE);
+        if (stored) {
+            resolve(stored);
+            return;
+        }
+
+        if (!apiKeyModal || !apiKeyInput) {
+            reject(new Error('API key modal not available'));
+            return;
+        }
+
+        apiKeyInput.value = '';
+        if (apiKeyRemember) apiKeyRemember.checked = false;
+        apiKeyModal.style.display = 'flex';
+
+        const onConfirm = () => {
+            const key = apiKeyInput.value.trim();
+            if (!key) {
+                apiKeyInput.focus();
+                return;
+            }
+            if (apiKeyRemember?.checked) {
+                sessionStorage.setItem(WRITE_API_KEY_STORAGE, key);
+            }
+            cleanup();
+            resolve(key);
+        };
+
+        const onCancel = () => {
+            cleanup();
+            reject(new Error('API key required to edit'));
+        };
+
+        const onKeyDown = (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                onConfirm();
+            } else if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                onCancel();
+            }
+        };
+
+        const cleanup = () => {
+            apiKeyModal.style.display = 'none';
+            apiKeyConfirm?.removeEventListener('click', onConfirm);
+            apiKeyCancel?.removeEventListener('click', onCancel);
+            apiKeyInput?.removeEventListener('keydown', onKeyDown);
+        };
+
+        apiKeyConfirm?.addEventListener('click', onConfirm);
+        apiKeyCancel?.addEventListener('click', onCancel);
+        apiKeyInput.addEventListener('keydown', onKeyDown);
+        apiKeyInput.focus();
+    });
+}
+
+/**
+ * Get write API key (session or prompt)
+ */
+async function getWriteApiKey() {
+    return promptWriteApiKey();
 }
 
 // Content Formatting
@@ -300,78 +413,235 @@ function renderArticles(articles) {
 /**
  * Close article detail view and restore article list
  */
+function showDetailStatus(message, type = 'info') {
+    let statusEl = articleDetailContent.querySelector('.article-detail-status');
+    if (!statusEl) {
+        statusEl = document.createElement('div');
+        statusEl.className = 'article-detail-status';
+        const insertAfter = articleDetailContent.querySelector('.article-edit-toolbar')
+            || articleDetailContent.querySelector('.close-button');
+        if (insertAfter?.nextSibling) {
+            articleDetailContent.insertBefore(statusEl, insertAfter.nextSibling);
+        } else {
+            articleDetailContent.appendChild(statusEl);
+        }
+    }
+    statusEl.className = `article-detail-status article-detail-status-${type}`;
+    statusEl.textContent = message;
+}
+
+function clearDetailStatus() {
+    const statusEl = articleDetailContent.querySelector('.article-detail-status');
+    if (statusEl) statusEl.remove();
+}
+
 function closeArticleDetail() {
+    if (apiKeyModal?.style.display === 'flex') return;
+    editMode = null;
+    editOriginalValue = null;
+    currentDetailArticle = null;
     articleDetail.style.display = 'none';
-    // Reload articles to restore the previous search results
-    // This preserves the search state stored in currentPage
     loadArticles();
 }
 
 /**
  * Show article detail view
  */
+function renderArticleDetailRead(article) {
+    editMode = null;
+    editOriginalValue = null;
+    articleDetailContent.innerHTML = '';
+
+    let highlightedTitle = escapeHtml(article.title);
+    let highlightedContent = article.content;
+
+    if (article.match_info) {
+        const highlighted = highlightArticle(article);
+        highlightedTitle = highlighted.title;
+        highlightedContent = highlighted.content;
+    }
+
+    const renderedMarkdown = renderMarkdown(highlightedContent);
+
+    const closeBtn = document.createElement('button');
+    closeBtn.className = 'close-button';
+    closeBtn.setAttribute('aria-label', 'Close');
+    closeBtn.textContent = '×';
+    closeBtn.addEventListener('click', closeArticleDetail);
+
+    const toolbar = document.createElement('div');
+    toolbar.className = 'article-edit-toolbar';
+    toolbar.innerHTML = `
+        <button type="button" class="edit-button" data-edit-field="title">Edit title</button>
+        <button type="button" class="edit-button" data-edit-field="content">Edit content</button>
+    `;
+    toolbar.querySelectorAll('[data-edit-field]').forEach((btn) => {
+        btn.addEventListener('click', () => startEdit(btn.dataset.editField));
+    });
+
+    const titleEl = document.createElement('h2');
+    titleEl.className = 'article-detail-title';
+    titleEl.innerHTML = highlightedTitle;
+
+    const metaEl = document.createElement('div');
+    metaEl.className = 'article-detail-meta';
+    const updatedLine = article.updated_at
+        ? `<div><strong>Updated:</strong> ${formatDate(article.updated_at)}</div>`
+        : '';
+    metaEl.innerHTML = `
+        <div><strong>Published:</strong> ${formatDate(article.publisheddate)}</div>
+        <div><strong>URL:</strong> <a href="${escapeHtml(article.url)}" target="_blank" rel="noopener noreferrer" class="article-detail-url">${escapeHtml(article.url)}</a></div>
+        <div><strong>Hash Key:</strong> <code>${escapeHtml(article.hash_key)}</code></div>
+        ${updatedLine}
+    `;
+
+    const contentEl = document.createElement('div');
+    contentEl.className = 'article-detail-content-text markdown-content';
+    contentEl.innerHTML = renderedMarkdown;
+
+    articleDetailContent.appendChild(closeBtn);
+    articleDetailContent.appendChild(toolbar);
+    articleDetailContent.appendChild(titleEl);
+    articleDetailContent.appendChild(metaEl);
+    articleDetailContent.appendChild(contentEl);
+}
+
+async function startEdit(field) {
+    if (!currentDetailArticle || editMode) return;
+    try {
+        const apiKey = await getWriteApiKey();
+        enterEditMode(currentDetailArticle, field, apiKey);
+    } catch {
+        // User cancelled API key prompt
+    }
+}
+
+function enterEditMode(article, field, apiKey) {
+    editMode = field;
+    editOriginalValue = field === 'title' ? article.title : article.content;
+    articleDetailContent.innerHTML = '';
+
+    const closeBtn = document.createElement('button');
+    closeBtn.className = 'close-button';
+    closeBtn.setAttribute('aria-label', 'Close');
+    closeBtn.textContent = '×';
+    closeBtn.addEventListener('click', closeArticleDetail);
+
+    const heading = document.createElement('h2');
+    heading.className = 'article-detail-title';
+    heading.textContent = field === 'title' ? 'Edit title' : 'Edit content';
+
+    const metaEl = document.createElement('div');
+    metaEl.className = 'article-detail-meta';
+    metaEl.innerHTML = `<div><strong>Hash Key:</strong> <code>${escapeHtml(article.hash_key)}</code></div>`;
+
+    let editorEl;
+    if (field === 'title') {
+        editorEl = document.createElement('input');
+        editorEl.type = 'text';
+        editorEl.className = 'article-edit-input';
+        editorEl.value = editOriginalValue;
+    } else {
+        editorEl = document.createElement('textarea');
+        editorEl.className = 'article-edit-textarea';
+        editorEl.value = editOriginalValue;
+    }
+
+    const actions = document.createElement('div');
+    actions.className = 'edit-actions';
+    const saveBtn = document.createElement('button');
+    saveBtn.type = 'button';
+    saveBtn.className = 'edit-button';
+    saveBtn.textContent = 'Save';
+    saveBtn.addEventListener('click', () => saveEdit(article, field, apiKey, editorEl));
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'edit-button edit-button-secondary';
+    cancelBtn.textContent = 'Cancel';
+    cancelBtn.addEventListener('click', cancelEditMode);
+    actions.appendChild(saveBtn);
+    actions.appendChild(cancelBtn);
+
+    articleDetailContent.appendChild(closeBtn);
+    articleDetailContent.appendChild(heading);
+    articleDetailContent.appendChild(metaEl);
+    articleDetailContent.appendChild(editorEl);
+    articleDetailContent.appendChild(actions);
+    editorEl.focus();
+    if (field === 'content') {
+        editorEl.setSelectionRange(editorEl.value.length, editorEl.value.length);
+    }
+}
+
+async function saveEdit(article, field, apiKey, editorEl) {
+    const updatedValue = editorEl.value;
+    if (updatedValue === editOriginalValue) {
+        editMode = null;
+        editOriginalValue = null;
+        renderArticleDetailRead(currentDetailArticle);
+        showDetailStatus('No changes detected. Nothing to update.', 'info');
+        setTimeout(clearDetailStatus, 4000);
+        return;
+    }
+    const fieldLabel = field === 'title' ? 'title' : 'content';
+    if (!window.confirm(`Update ${fieldLabel}?`)) return;
+
+    const saveBtn = articleDetailContent.querySelector('.edit-actions .edit-button:not(.edit-button-secondary)');
+    if (saveBtn) {
+        saveBtn.disabled = true;
+        saveBtn.textContent = 'Saving...';
+    }
+    try {
+        const payload = field === 'title' ? { title: updatedValue } : { content: updatedValue };
+        const updated = await updateArticle(article.hash_key, payload, apiKey);
+        currentDetailArticle = updated;
+        editMode = null;
+        editOriginalValue = null;
+        renderArticleDetailRead(updated);
+        showDetailStatus(`Successfully updated ${fieldLabel}.`, 'success');
+        setTimeout(clearDetailStatus, 4000);
+    } catch (error) {
+        if (saveBtn) {
+            saveBtn.disabled = false;
+            saveBtn.textContent = 'Save';
+        }
+        if (error.status === 401) {
+            clearWriteApiKey();
+            try {
+                const newKey = await getWriteApiKey();
+                await saveEdit(article, field, newKey, editorEl);
+            } catch {
+                renderArticleDetailRead(currentDetailArticle);
+            }
+            return;
+        }
+        showDetailStatus(`Failed to update: ${error.message}`, 'error');
+    }
+}
+
+function cancelEditMode() {
+    if (!editMode || !currentDetailArticle) return false;
+    editMode = null;
+    editOriginalValue = null;
+    renderArticleDetailRead(currentDetailArticle);
+    return true;
+}
+
 async function showArticleDetail(hashKey) {
     showLoading();
     articleDetail.style.display = 'flex';
-    articleDetailContent.innerHTML = ''; // Clear previous content
-    
+    articleDetailContent.innerHTML = '';
+    editMode = null;
+    editOriginalValue = null;
+
     try {
         const article = await getArticle(hashKey);
-        
-        // Check if we have match info from search results
-        // If this article was from a search, we need to get match info
-        // For now, we'll check if article has match_info (from search results)
-        // If not, we won't highlight (since getArticle doesn't return match_info)
-        let highlightedTitle = escapeHtml(article.title);
-        let highlightedContent = article.content;
-        
-        // If article has match_info (from search), use it for highlighting
-        if (article.match_info) {
-            const highlighted = highlightArticle(article);
-            highlightedTitle = highlighted.title;
-            // For content, we need to apply highlighting before markdown rendering
-            // This is tricky - we'll highlight the plain text, then render markdown
-            highlightedContent = highlighted.content;
-        }
-        
-        // Render markdown (this will process the content, including any <mark> tags)
-        const renderedMarkdown = renderMarkdown(highlightedContent);
-        
-        // Create close button inside the content container
-        const closeBtn = document.createElement('button');
-        closeBtn.id = 'closeDetail';
-        closeBtn.className = 'close-button';
-        closeBtn.setAttribute('aria-label', 'Close');
-        closeBtn.textContent = '×';
-        closeBtn.addEventListener('click', closeArticleDetail);
-        
-        // Create elements to properly handle content with newlines
-        const titleEl = document.createElement('h2');
-        titleEl.className = 'article-detail-title';
-        titleEl.innerHTML = highlightedTitle; // Use innerHTML to preserve <mark> tags
-        
-        const metaEl = document.createElement('div');
-        metaEl.className = 'article-detail-meta';
-        metaEl.innerHTML = `
-            <div><strong>Published:</strong> ${formatDate(article.publisheddate)}</div>
-            <div><strong>URL:</strong> <a href="${escapeHtml(article.url)}" target="_blank" rel="noopener noreferrer" class="article-detail-url">${escapeHtml(article.url)}</a></div>
-            <div><strong>Hash Key:</strong> <code>${escapeHtml(article.hash_key)}</code></div>
-        `;
-        
-        const contentEl = document.createElement('div');
-        contentEl.className = 'article-detail-content-text markdown-content';
-        contentEl.innerHTML = renderedMarkdown; // Use innerHTML to render markdown HTML with highlights
-        
-        articleDetailContent.appendChild(closeBtn);
-        articleDetailContent.appendChild(titleEl);
-        articleDetailContent.appendChild(metaEl);
-        articleDetailContent.appendChild(contentEl);
-        
+        currentDetailArticle = article;
+        renderArticleDetailRead(article);
         hideLoading();
     } catch (error) {
         hideLoading();
         showError(`Failed to load article: ${error.message}`);
-        // Hide detail view on error and restore articles
         setTimeout(() => {
             closeArticleDetail();
         }, 3000);
@@ -598,17 +868,23 @@ nextButton.addEventListener('click', () => {
  */
 articleDetail.addEventListener('click', (e) => {
     if (e.target === articleDetail) {
+        if (editMode) {
+            cancelEditMode();
+            return;
+        }
         closeArticleDetail();
     }
 });
 
 /**
- * Handle escape key to close detail
+ * Handle escape key to close detail or cancel edit
  */
 document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && articleDetail.style.display === 'flex') {
-        closeArticleDetail();
-    }
+    if (e.key !== 'Escape') return;
+    if (apiKeyModal?.style.display === 'flex') return;
+    if (articleDetail.style.display !== 'flex') return;
+    if (editMode && cancelEditMode()) return;
+    closeArticleDetail();
 });
 
 // Dark Mode Functions
